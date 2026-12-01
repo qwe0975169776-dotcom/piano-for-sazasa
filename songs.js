@@ -13,7 +13,7 @@ window.SONG_DATA = {
     { title: "第 2 課 · C 和 G 換和弦", goal: "左手在 ㄉㄡ ⑤ 和 ㄙㄡ ① 之間換，右手留在 C 位置不移動。", songs: ["mary","bee"] },
     { title: "第 3 課 · 節奏變化", goal: "附點四分音符（長—短）和八分音符（兩個一拍）。", songs: ["ode","tiger"] },
     { title: "第 4 課 · 加入 F 和弦", goal: "左手食指 ② 按 ㄈㄚ，C、F、G 三個和弦輪流換；小星星、春神來了右手小指要伸到 ㄌㄚ。", songs: ["jingle","star","spring"] },
-    { title: "第 5 課 · 挑戰：Am 和弦", goal: "左手加入 Am：小指往下伸到 ㄌㄚ（低）；右手有休止符搶拍、跳音，還有一個拇指穿過去的跑句（第 12 小節）。", songs: ["rainbow"] }
+    { title: "第 5 課 · 挑戰：Am 和弦", goal: "左手加入 Am：大拇指 ① 往上伸到比 ㄙㄡ 高一鍵的 ㄌㄚ；右手有休止符搶拍、跳音，還有一個拇指穿過去的跑句（第 12 小節）。", songs: ["rainbow"] }
   ],
   songs: [
     {

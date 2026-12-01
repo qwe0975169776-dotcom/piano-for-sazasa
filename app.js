@@ -10,9 +10,9 @@ const SOL_VAR = {C:"--do", D:"--re", E:"--mi", F:"--fa", G:"--sol", A:"--la", B:
 const CHORD_VAR = {C:"--do", F:"--fa", G:"--sol", A:"--la"};
 const CHORD_NAME = {C:"C", F:"F", G:"G", A:"Am"};
 function cname(c){ return CHORD_NAME[c] || c; }
-const LEFT_OCT = {C:3, F:3, G:3, A:2};
+const LEFT_OCT = {C:3, F:3, G:3, A:3};
 const DEFAULT_FINGER = {C:1, D:2, E:3, F:4, G:5, A:5, B:5};
-const LEFT_FINGER = {C:5, F:2, G:1, A:5};
+const LEFT_FINGER = {C:5, F:2, G:1, A:1};
 const SEMI = {C:0, D:2, E:4, F:5, G:7, A:9, B:11};
 
 /* ===== 曲譜資料來自 songs.js ===== */
@@ -61,8 +61,8 @@ function parseBar(str){
 const VOICING = {
   C:[{pc:"C",oct:3,midi:48,f:5},{pc:"E",oct:3,midi:52,f:3},{pc:"G",oct:3,midi:55,f:1}],
   F:[{pc:"C",oct:3,midi:48,f:5},{pc:"F",oct:3,midi:53,f:3},{pc:"A",oct:3,midi:57,f:1}],
-  G:[{pc:"B",oct:2,midi:47,f:5},{pc:"D",oct:3,midi:50,f:3},{pc:"G",oct:3,midi:55,f:1}],
-  A:[{pc:"A",oct:2,midi:45,f:5},{pc:"C",oct:3,midi:48,f:3},{pc:"E",oct:3,midi:52,f:1}]
+  G:[{pc:"D",oct:3,midi:50,f:5},{pc:"G",oct:3,midi:55,f:2},{pc:"B",oct:3,midi:59,f:1}],
+  A:[{pc:"C",oct:3,midi:48,f:5},{pc:"E",oct:3,midi:52,f:3},{pc:"A",oct:3,midi:57,f:1}]
 };
 const ARP_CYCLE = [0,1,2,1];
 function buildLeftItems(chords, pattern){
@@ -225,6 +225,74 @@ const audio = {};
 let noiseBuf = null;
 let activeSources = [];
 
+/* ===== 鋼琴取樣設定與載入 ===== */
+const SAMPLE_FILES = {
+  36: "C2.mp3",
+  37: "Cs2.mp3",
+  38: "D2.mp3",
+  39: "Ds2.mp3",
+  40: "E2.mp3",
+  41: "F2.mp3",
+  42: "Fs2.mp3",
+  43: "G2.mp3",
+  44: "Gs2.mp3",
+  45: "A2.mp3",
+  46: "As2.mp3",
+  47: "B2.mp3",
+  48: "C3.mp3",
+  49: "Cs3.mp3",
+  50: "D3.mp3",
+  51: "Ds3.mp3",
+  52: "E3.mp3",
+  53: "F3.mp3",
+  54: "Fs3.mp3",
+  55: "G3.mp3",
+  56: "Gs3.mp3",
+  57: "A3.mp3",
+  58: "As3.mp3",
+  59: "B3.mp3",
+  60: "C4.mp3",
+  61: "Cs4.mp3",
+  62: "D4.mp3",
+  63: "Ds4.mp3",
+  64: "E4.mp3",
+  65: "F4.mp3",
+  66: "Fs4.mp3",
+  67: "G4.mp3",
+  68: "Gs4.mp3",
+  69: "A4.mp3",
+  70: "As4.mp3",
+  71: "B4.mp3"
+};
+const SAMPLE_DIR = "sounds/";
+const SAMPLE_GAIN = 1.0; // 取樣音量（若比鼓組/拍子聲偏大或偏小可微調，例如 0.7）
+let sampleBuffers = {};
+let sampleLoadPromise = null;
+let samplesLoaded = false;
+
+/* 載入 sounds/ 資料夾的 mp3，建立「MIDI 編號 → AudioBuffer」對應表 */
+function loadPianoSamples(){
+  if(!ac) return null;
+  if(sampleLoadPromise) return sampleLoadPromise;
+  const ctx = ac;
+  const tasks = Object.keys(SAMPLE_FILES).map(function(key){
+    const midi = parseInt(key, 10);
+    const url = SAMPLE_DIR + SAMPLE_FILES[key];
+    return fetch(url)
+      .then(function(res){
+        if(!res.ok) throw new Error("HTTP " + res.status);
+        return res.arrayBuffer();
+      })
+      .then(function(arr){ return ctx.decodeAudioData(arr); })
+      .then(function(buf){ if(ac === ctx) sampleBuffers[midi] = buf; })
+      .catch(function(){ /* 單一檔案載入失敗時略過，播放該音時自動退回合成音 */ });
+  });
+  sampleLoadPromise = Promise.all(tasks).then(function(){
+    if(ac === ctx) samplesLoaded = true;
+  });
+  return sampleLoadPromise;
+}
+
 function initAudio(){
   if(ac) return;
   try{ if(navigator.audioSession) navigator.audioSession.type = "playback"; }catch(e){}
@@ -242,6 +310,8 @@ function initAudio(){
   const d = noiseBuf.getChannelData(0);
   for(let i=0;i<len;i++) d[i] = Math.random()*2 - 1;
   applyMix();
+  /* 第一次初始化音訊時就開始預載鋼琴取樣 */
+  loadPianoSamples();
 }
 function resumeAudio(){
   if(!ac) initAudio();
@@ -317,6 +387,7 @@ function killAllSound(){
   stopPlayback();
   const old = ac;
   ac = null; noiseBuf = null; activeSources = [];
+  sampleBuffers = {}; sampleLoadPromise = null; samplesLoaded = false;
   try{ if(old && old.state !== "closed"){ const pr = old.close(); if(pr && pr.catch) pr.catch(function(){}); } }catch(e){}
   keyEls.forEach(function(el){ el.classList.remove("pressed","hint"); });
   resetNowChord();
@@ -327,7 +398,35 @@ function killAllSound(){
   }, 3500);
 }
 
+/* 取樣：音符比取樣短時於 dur 結束處淡出約 0.3 秒；沒有取樣就退回合成音 */
 function pianoNote(midi, t, dur, dest){
+  const buf = sampleBuffers[midi];
+  if(!buf){ pianoNoteSynth(midi, t, dur, dest); return; }
+  const src = ac.createBufferSource();
+  src.buffer = buf;
+  const env = ac.createGain();
+  const noteDur = Math.max(dur, 0.05);
+  const fadeTime = 0.3;
+  const bufEnd = t + buf.duration;
+  let stopAt = bufEnd;
+  env.gain.setValueAtTime(SAMPLE_GAIN, t);
+  if(noteDur < buf.duration){
+    const fadeStart = t + noteDur;
+    const fadeEnd = Math.min(fadeStart + fadeTime, bufEnd);
+    env.gain.setValueAtTime(SAMPLE_GAIN, fadeStart);
+    if(fadeEnd > fadeStart + 0.01) env.gain.exponentialRampToValueAtTime(0.0001, fadeEnd);
+    else env.gain.linearRampToValueAtTime(0, fadeEnd);
+    stopAt = Math.min(fadeEnd + 0.03, bufEnd);
+  }
+  src.connect(env);
+  env.connect(dest);
+  src.start(t);
+  src.stop(stopAt);
+  trackSource(src, stopAt);
+}
+
+/* 備用合成鋼琴音（取樣還沒載入、載入失敗，或沒有該音高時使用） */
+function pianoNoteSynth(midi, t, dur, dest){
   const f = midiToFreq(midi);
   const o1 = ac.createOscillator(); o1.type = "triangle"; o1.frequency.value = f;
   const o2 = ac.createOscillator(); o2.type = "sine";     o2.frequency.value = f*2;
@@ -377,11 +476,13 @@ function hat(t, dest, len, amp){
   s.start(t); s.stop(t + len + 0.03);
   trackSource(s, t + len + 0.03);
 }
-function clickSound(t, dest, strong){
+function clickSound(t, dest, strong, gainScale){
+  const scale = (typeof gainScale === "number") ? gainScale : 1;
   const o = ac.createOscillator(); o.type = "square";
   o.frequency.value = strong ? 1600 : 1100;
   const g = ac.createGain();
-  const amp = strong ? 0.16 : 0.10;
+  /* 依 gainScale 調整音量，避免起始值為 0 讓 exponentialRamp 報錯 */
+  const amp = Math.max(0.0001, (strong ? 0.16 : 0.10) * scale);
   g.gain.setValueAtTime(amp, t);
   g.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
   o.connect(g); g.connect(dest); o.start(t); o.stop(t + 0.08);
@@ -815,13 +916,13 @@ const RIGHT_BLACK = [
   {name:"C#4", after:0},{name:"D#4", after:1},{name:"F#4", after:3},
   {name:"G#4", after:4},{name:"A#4", after:5}
 ];
-const LEFT_WHITE = ["A2","B2","C3","D3","E3","F3","G3","A3"];
+const LEFT_WHITE = ["C3","D3","E3","F3","G3","A3","B3"];
 const LEFT_BLACK = [
-  {name:"A#2", after:0},{name:"C#3", after:2},{name:"D#3", after:3},
-  {name:"F#3", after:5},{name:"G#3", after:6}
+  {name:"C#3", after:0},{name:"D#3", after:1},{name:"F#3", after:3},
+  {name:"G#3", after:4},{name:"A#3", after:5}
 ];
 /* 左手和弦鍵：按一個鍵就彈出整個和弦 */
-const LEFT_CHORD_KEY = {C3:"C", F3:"F", G3:"G", A2:"A"};
+const LEFT_CHORD_KEY = {C3:"C", F3:"F", G3:"G", A3:"A"};
 const keyEls = new Map();
 
 /* 學生按鍵：手指按住的時候亮橘色，放開就熄 */
@@ -1010,7 +1111,9 @@ function syncLocks(){
   document.querySelectorAll(".lock-note").forEach(function(n){ n.hidden = !locked; });
   document.body.classList.toggle("is-locked", locked);
 }
+let playReqId = 0;
 function stopPlayback(){
+  playReqId++;
   if(player){ player.stopped = true; }
   endLadder();
   player = null; pausedAt = null; pausedMode = null;
@@ -1083,7 +1186,8 @@ function scheduleRound(musicStart, beat, countInStart, countInBeats, fromBar){
     for(let i=0;i<n;i++){
       const t = countInStart + i*beat;
       round.events.push({type:"count", t:t, n:i+1});
-      clickSound(t, audio.click, i===0);
+      /* 預備拍直接走總音量（audio.master），不受拍子開關或靜音影響 */
+      clickSound(t, audio.master, i===0, 0.6);
     }
   }
   for(let bi = s; bi <= e; bi++){
@@ -1221,6 +1325,15 @@ function restartPlayback(){
 function startPlayback(mode, isResume, fromBar){
   lastMode = mode;
   resumeAudio();
+  /* 第一次播放時若取樣還在載入，等載入完成再開始 */
+  if(!samplesLoaded && sampleLoadPromise){
+    const reqId = ++playReqId;
+    sampleLoadPromise.then(function(){
+      if(reqId !== playReqId) return;
+      startPlayback(mode, isResume, fromBar);
+    });
+    return;
+  }
   if(player){ player.stopped = true; }
   if(rafId){ cancelAnimationFrame(rafId); rafId = 0; }
   stopAllSources();
@@ -1845,7 +1958,7 @@ function bindControls(){
     saveState();
   });
 
-  const KEYMAP = { a:"C4", s:"D4", d:"E4", f:"F4", g:"G4", h:"A4", j:"B4", z:"C3", x:"F3", c:"G3", v:"A2" };
+  const KEYMAP = { a:"C4", s:"D4", d:"E4", f:"F4", g:"G4", h:"A4", j:"B4", z:"C3", x:"F3", c:"G3", v:"A3" };
   const held = {};
   document.addEventListener("keydown", function(ev){
     const tag = (ev.target.tagName || "").toLowerCase();
